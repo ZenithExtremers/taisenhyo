@@ -1,7 +1,7 @@
 /* 対戦表：大会（トーナメント・敗者復活・リーグ・リーグ→決勝T・勝ち抜き・スイス式）、練習の総当たり、審判モード、個人ページ */
 (function () {
 'use strict';
-const VER = '1.2.0', KEY = 'ore-no-taisenhyo';
+const VER = '1.3.0', KEY = 'ore-no-taisenhyo';
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -83,9 +83,11 @@ function finish(o, r) {
   const ev = o.ev ? evOf(o.ev) : null, old = ev ? mOf(ev, o.k) : null;
   if (old) D.m = D.m.filter(m => m !== old);
   const m = { id: uid(), a: o.a, b: o.b, sa: r.sa, sb: r.sb, w: r.w, tk: r.tk || [], t: Date.now(), ev: o.ev || '', k: o.k || '', memo: r.memo || '', dur: r.dur || 0 };
+  const before = ev ? state(ev).champ : null;
   D.m.push(m); for (const n of [o.a, o.b]) if (!D.pl.includes(n)) D.pl.push(n);
   if (ev) clean(ev); save(); sGood(); toast(r.w === 'd' ? '引き分けを記録' : `${win(m)}の勝ちを記録`);
   if (o.done) o.done(m); render();
+  if (ev && !old) setTimeout(() => afterRec(ev, before), 350);
 }
 
 /* ================= 審判モード ================= */
@@ -341,6 +343,51 @@ function standHTML(ev, T, adv) {
   return `<div class="tbl"><table><tr><th>位</th><th>名前</th><th>勝点</th><th>勝</th><th>負</th>${ev.draw ? '<th>分</th>' : ''}<th>得失</th>${ev.f === 'sw' ? '<th>SB</th>' : ''}</tr>${T.map((s, i) => `<tr class="${adv && i < adv ? 'up' : ''}"><td>${i + 1}</td><td class="nm">${esc(s.n)}</td><td><b>${s.pt}</b></td><td>${s.w}</td><td>${s.l}</td>${ev.draw ? `<td>${s.d}</td>` : ''}<td>${s.pf - s.pa > 0 ? '+' : ''}${s.pf - s.pa}</td>${ev.f === 'sw' ? `<td>${s.bh}</td>` : ''}</tr>`).join('')}</table></div>`;
 }
 function pairsHTML(ev, P, pre) { return P.map(p => { const k = `${pre}${p[0]}\u0000${p[1]}`, m = mOf(ev, k); return `<button class="pair ${m ? 'done' : ''}" data-k="${encodeURIComponent(k)}" data-a="${esc(p[0])}" data-b="${esc(p[1])}"><b>${esc(p[0])}　対　${esc(p[1])}</b><span>${m ? (m.w === 'd' ? '分' : esc(win(m)) + ' ' + score(m)) : '›'}</span></button>`; }).join(''); }
+/* ================= 進行：次にやる試合 ================= */
+function nextOf(ev) {
+  const st = state(ev); if (st.champ != null && ev.f !== 'team') return null;
+  const graph = (G, pre) => { const R = solve(ev, G), m = Math.max(...G.map(n => n.r)) + 1, key = n => n.sec === 'w' ? n.r * 2 : n.sec === 'l' ? n.r + 1 : n.sec === 't' ? (m - 1) * 2 - .5 : 999;
+    const c = G.filter(n => { const o = R[n.id]; return o.ok && !o.bye && !o.skip && !o.done; }).sort((x, y) => key(x) - key(y))[0]; return c ? { a: R[c.id].a, b: R[c.id].b, k: c.id, lab: c.lab, draw: false } : null; };
+  const pairs = (P, pre, lab) => { const p = P.find(p => !mOf(ev, `${pre}${p[0]}\u0000${p[1]}`)); return p ? { a: p[0], b: p[1], k: `${pre}${p[0]}\u0000${p[1]}`, lab, draw: ev.draw } : null; };
+  if (ev.f === 'se' || ev.f === 'de') return graph(ev.G);
+  if (ev.f === 'rr') return pairs(rrPairs(ev.pl).sort((x, y) => x[2] - y[2]), 'rr:', 'リーグ戦');
+  if (ev.f === 'gl') { if (ev.fz) return graph(ev.fz.G); const all = []; ev.gr.forEach((g, gi) => rrPairs(g).forEach(p => all.push([p[0], p[1], p[2], gi]))); const p = all.sort((x, y) => x[2] - y[2] || x[3] - y[3]).find(p => !mOf(ev, `g${p[3]}:${p[0]}\u0000${p[1]}`)); return p ? { a: p[0], b: p[1], k: `g${p[3]}:${p[0]}\u0000${p[1]}`, lab: `${'ABCDEFGH'[p[3]]}グループ`, draw: ev.draw } : null; }
+  if (ev.f === 'sw') { const ri = ev.sw.length - 1, r = ev.sw[ri], i = r.findIndex((p, i) => p[1] !== null && !mOf(ev, `s${ri}-${i}`)); return i < 0 ? null : { a: r[i][0], b: r[i][1], k: `s${ri}-${i}`, lab: `第${ri + 1}ラウンド`, draw: ev.draw }; }
+  if (ev.f === 'koh') return st.next ? { a: st.king, b: st.next, k: 'q' + st.log.length, lab: `${st.king} ${st.streak}連勝中`, draw: false } : null;
+  if (ev.f === 'team') return st.cur ? { a: st.cur[0], b: st.cur[1], k: 'q' + st.log.length, lab: `${ev.na} 対 ${ev.nb}`, draw: true } : null;
+  return null;
+}
+/* 次の段階に進める（スイス式の次のラウンド、リーグ→決勝トーナメント） */
+function stepOf(ev) {
+  const st = state(ev);
+  if (ev.f === 'sw' && !st.todo && ev.sw.length < ev.rounds) return { t: `第${ev.sw.length + 1}ラウンドを組む`, f: () => { ev.sw.push(swissRound(ev)); } };
+  if (ev.f === 'gl' && !ev.fz && st.gdone) return { t: '決勝トーナメントを作る', f: () => { const seeds = []; for (let r = 0; r < ev.adv; r++) ev.gr.forEach((g, gi) => { const t = table(ev, g, `g${gi}:`); if (t[r]) seeds.push(t[r].n); }); ev.fz = single(seeds, true, 'F'); } };
+  return null;
+}
+function goNext(ev, ref) { const n = nextOf(ev); if (!n) return; const o = { a: n.a, b: n.b, ev: ev.id, k: n.k, draw: n.draw }; ref ? referee(o, ev.rule) : quick(o, ev.rule, null); }
+function nextHTML(ev) {
+  const n = nextOf(ev), sp = stepOf(ev), st = state(ev);
+  if (n) return `<div class="card nx"><small>次の試合　${esc(n.lab)}　<span class="note">残り${st.todo}試合</span></small><div class="vs" style="margin:6px 0 10px"><b class="a">${esc(n.a)}</b><i>対</i><b>${esc(n.b)}</b></div><div class="row"><button class="btn" id="nxr">審判モード</button><button class="btn sub" id="nxq">結果だけ入れる</button></div></div>`;
+  if (sp) return `<div class="card nx"><small>ここまでの試合が終わった</small><div style="height:8px"></div><button class="btn" id="nxs">${sp.t}</button></div>`;
+  return '';
+}
+function bindNext(ev) {
+  if ($('#nxr')) { $('#nxr').onclick = () => goNext(ev, true); $('#nxq').onclick = () => goNext(ev, false); }
+  if ($('#nxs')) $('#nxs').onclick = () => { stepOf(ev).f(); save(); sGood(); render(); scrollTo({ top: 0, behavior: 'smooth' }); };
+}
+/* 記録のあと：次の試合をすぐ出す・決着したら発表 */
+function afterRec(ev, before) {
+  const st = state(ev);
+  if (st.champ != null && before == null) { tone(523, .25); [659, 784, 1047, 1319].forEach((f, i) => tone(f, .35, .12 + i * .12));
+    const s = sheet(`<div class="champ" style="margin:4px 0 14px"><small>${ev.f === 'team' ? '勝ったチーム' : '優勝'}</small><b>${esc(st.champ)}</b>${st.second ? `<span>準優勝 ${esc(st.second)}${st.third ? `　3位 ${esc(st.third)}` : ''}</span>` : ''}</div><div style="display:grid;gap:10px">${ev.G || ev.fz ? '<button class="btn" id="ai">トーナメント表を画像で保存</button>' : ''}<button class="btn sub" id="ac">閉じる</button></div>`);
+    if ($('#ai', s)) $('#ai', s).onclick = () => bkImage(ev); $('#ac', s).onclick = () => s.remove(); return; }
+  const n = nextOf(ev), sp = stepOf(ev); if (!n && !sp) return;
+  const s = sheet(n ? `<p class="note" style="text-align:center">次の試合　${esc(n.lab)}　残り${st.todo}試合</p><div class="vs"><b class="a">${esc(n.a)}</b><i>対</i><b>${esc(n.b)}</b></div><div style="display:grid;gap:10px"><button class="btn" id="ar">審判モードで始める</button><button class="btn sub" id="aq">結果だけ入れる</button><button class="btn sub" id="al">あとで</button></div>`
+    : `<p style="text-align:center;font-weight:800;margin:6px 0 14px">ここまでの試合が全部終わった</p><div style="display:grid;gap:10px"><button class="btn" id="as">${sp.t}</button><button class="btn sub" id="al">あとで</button></div>`);
+  $('#al', s).onclick = () => s.remove();
+  if (n) { $('#ar', s).onclick = () => { s.remove(); goNext(ev, true); }; $('#aq', s).onclick = () => { s.remove(); goNext(ev, false); }; }
+  else $('#as', s).onclick = () => { s.remove(); sp.f(); save(); sGood(); render(); const n2 = nextOf(ev); if (n2) afterRec(ev, null); };
+}
 function evView() {
   const ev = evOf(view); if (!ev) { view = null; return evList(); } $('#ttl').textContent = ev.n; const st = state(ev), done = st.champ != null;
   let body = '';
@@ -357,10 +404,10 @@ function evView() {
   if (ev.f === 'sw') { body = ev.sw.map((r, ri) => `<h3>第${ri + 1}ラウンド</h3>${r.map((p, i) => p[1] === null ? `<div class="pair"><b>${esc(p[0])}</b><span>不戦勝</span></div>` : (() => { const m = mOf(ev, `s${ri}-${i}`); return `<button class="pair ${m ? 'done' : ''}" data-k="s${ri}-${i}" data-a="${esc(p[0])}" data-b="${esc(p[1])}"><b>${esc(p[0])}　対　${esc(p[1])}</b><span>${m ? (m.w === 'd' ? '分' : esc(win(m)) + ' ' + score(m)) : '›'}</span></button>`; })()).join('')}`).join('')
     + (ev.sw.length < ev.rounds ? `<div style="height:12px"></div><button class="btn" id="swn" ${st.todo ? 'disabled' : ''}>第${ev.sw.length + 1}ラウンドを組む</button>` : '') + `<h3>順位</h3>${standHTML(ev, swTable(ev))}<p class="note">不戦勝は勝ち点3。SBは当たった相手の勝ち点の合計（同点のときに使う）。</p>`; }
   const top = done ? `<div class="champ"><small>${ev.f === 'team' ? '勝ったチーム' : '優勝'}</small><b>${esc(st.champ)}</b>${st.second ? `<span>準優勝 ${esc(st.second)}${st.third ? `　3位 ${esc(st.third)}` : ''}</span>` : ''}${ev.f === 'koh' && st.most ? `<span>最多連勝 ${esc(st.most[0])}（${st.most[1]}連勝）</span>` : ''}</div>` : '';
-  main.innerHTML = `<button class="note" id="bk" style="padding:4px 0">‹ 大会の一覧</button><h2>${esc(ev.n)}</h2><p class="lead">${FMT[ev.f][0]}・${ev.pl.length}人・${ruleTxt(ev.rule)}${ev.draw ? '・引き分けあり' : ''}　残り${st.todo}試合</p>${top}${body}
+  main.innerHTML = `<button class="note" id="bk" style="padding:4px 0">‹ 大会の一覧</button><h2>${esc(ev.n)}</h2><p class="lead">${FMT[ev.f][0]}・${ev.pl.length}人・${ruleTxt(ev.rule)}${ev.draw ? '・引き分けあり' : ''}　残り${st.todo}試合</p>${top}${nextHTML(ev)}${body}
   <h3>この大会の試合</h3><div class="list">${D.m.filter(m => m.ev === ev.id).sort((a, b) => b.t - a.t).map(mRow).join('') || '<p class="note">まだない。</p>'}</div>
   ${ev.G || ev.fz ? '<div style="height:16px"></div><button class="btn sm" id="eim">トーナメント表を画像で保存</button>' : ''}<div style="height:12px"></div><div class="row"><button class="btn sub sm" id="ern">名前を変える</button><button class="btn sub sm" id="edl">大会を消す</button></div>`;
-  $('#bk').onclick = () => { view = null; render(); };
+  $('#bk').onclick = () => { view = null; render(); }; bindNext(ev);
   const node = (G, id) => G.find(n => n.id === id);
   $$('[data-n]').forEach(b => b.onclick = () => { const G = ev.fz && node(ev.fz.G, b.dataset.n) && !node(ev.G || [], b.dataset.n) ? ev.fz.G : ev.G || ev.fz.G, R = solve(ev, G), o = R[b.dataset.n]; openMatch({ a: o.a, b: o.b, ev: ev.id, k: b.dataset.n, draw: false }); });
   $$('.pair[data-k]').forEach(b => b.onclick = () => openMatch({ a: b.dataset.a, b: b.dataset.b, ev: ev.id, k: decodeURIComponent(b.dataset.k), draw: ev.draw }));
