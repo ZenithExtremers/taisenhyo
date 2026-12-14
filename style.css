@@ -111,3 +111,8 @@ tr.up td{background:#fff3d0}
 #ref .sd .tl{grid-column:2;grid-row:1/4;margin:0;align-content:center;gap:4px}#ref .sd .tl button{min-height:34px;font-size:14px}
 #ref .bt{padding:4px 6px calc(var(--sb) + 4px)}#ref .bt button{min-height:38px}
 }
+
+.bk2{overflow-x:auto;padding:2px 2px 12px;margin:0 -2px}
+.bk2 .hd{position:absolute;top:0;font-size:11.5px;font-weight:800;color:var(--dim);text-align:center}
+.bk2 .ab{position:absolute}.bk2 .ab .mt{height:70px}.bk2 .ab .mt>span{min-height:0;height:35px;padding:0 9px}.bk2 .ab .mt>span+span{height:34px}
+.bk2 .mt em{display:none}

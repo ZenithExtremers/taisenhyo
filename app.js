@@ -1,19 +1,21 @@
 /* 対戦表：大会（トーナメント・敗者復活・リーグ・リーグ→決勝T・勝ち抜き・スイス式）、練習の総当たり、審判モード、個人ページ */
 (function () {
 'use strict';
-const VER = '1.0.0', KEY = 'ore-no-taisenhyo';
+const VER = '1.1.0', KEY = 'ore-no-taisenhyo';
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const pad2 = n => String(n).padStart(2, '0');
 const day = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
 const md = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
-const base = () => ({ v: 1, tab: 'ev', pl: [], tech: ['面', '小手', '胴', '足', '突き'], rule: { pts: 1, sec: 120, draw: false }, ev: [], m: [], imp: false });
+const base = () => ({ v: 1, tab: 'ev', pl: [], tech: ['面', '小手', '胴', '足', '突き'], rule: { pts: 1, sec: 60, draw: false }, ev: [], m: [], imp: false });
 let D; try { D = Object.assign(base(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { D = base(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { toast('保存がいっぱいです'); } };
 const main = $('#main'); let view = null; /* 開いている大会のid・選手名 */
 
 /* ---- 俺の道具箱からの引っ越し（同じgithub.ioなので保存が読める） ---- */
+/* v1.1.0：標準の試合時間を1分に */
+if (!D.r60) { D.r60 = 1; D.rule.sec = 60; save(); }
 (function imp() {
   if (D.imp) return; D.imp = true;
   try { const o = JSON.parse(localStorage.getItem('ore-no-dougubako')) || {}; for (const n of o.mem || []) if (!D.pl.includes(n)) D.pl.push(n);
@@ -232,18 +234,18 @@ function chain(ev) {
 /* ================= 画面：大会 ================= */
 function evList() {
   $('#ttl').textContent = '対戦表';
-  main.innerHTML = `<h2>大会</h2><p class="lead">大会を作ると、組み合わせ・順位・優勝が自動で決まる。何個でも残せる。</p><button class="btn" id="en">新しい大会を作る</button><div style="height:6px"></div>
+  main.innerHTML = `<h2>大会</h2><p class="lead">大会を作ると、組み合わせ・順位・優勝が自動で決まる。何個でも残せる。</p><button class="btn" id="eq">トーナメントを作る</button><div style="height:10px"></div><button class="btn sub" id="en">ほかの形式で大会を作る</button><div style="height:6px"></div>
   <div class="list">${D.ev.slice().sort((a, b) => b.c - a.c).map(e => { const s = state(e); return `<button data-e="${e.id}"><div><b>${esc(e.n)}</b><span><span class="tag ${s.champ ? 'g' : s.todo < s.total ? 'r' : 'l'}" style="display:inline">${s.champ ? '終了' : s.todo < s.total ? '進行中' : '準備'}</span>${FMT[e.f][0]}・${e.pl.length}人・${e.d.replace(/-/g, '/')}${s.champ ? `・優勝 ${esc(s.champ)}` : ''}</span></div><span>›</span></button>`; }).join('') || '<p class="note" style="padding:14px 0">まだ大会がない。</p>'}</div>`;
-  $('#en').onclick = () => { sTap(); evNew(); };
+  $('#en').onclick = () => { sTap(); evNew(); }; $('#eq').onclick = () => { sTap(); evNew(true); };
   $$('[data-e]').forEach(b => b.onclick = () => { sTap(); view = b.dataset.e; render(); });
 }
-function evNew() {
+function evNew(quickT) {
   const f = { n: '', d: day(), fmt: 'se', third: true, sel: D.pl.slice(), rule: Object.assign({}, D.rule), groups: 2, adv: 2, rounds: 0, laps: 1, shuf: true, draw: false };
   const s = sheet(''), box = s.firstChild;
   const draw = () => {
     const n = f.sel.length, lg = ['rr', 'gl', 'sw'].includes(f.fmt);
-    box.innerHTML = `<h2>新しい大会</h2><label class="f">大会の名前</label><input type="text" id="fn" maxlength="30" placeholder="例：冬の部内戦" value="${esc(f.n)}"><label class="f">日付</label><input type="date" id="fd" value="${f.d}">
-    <label class="f">形式</label><div class="fmt">${Object.entries(FMT).map(([k, v]) => `<button data-f="${k}" class="${f.fmt === k ? 'on' : ''}"><b>${v[0]}</b><span>${v[1]}</span></button>`).join('')}</div>
+    box.innerHTML = `<h2>${quickT ? 'トーナメントを作る' : '新しい大会'}</h2><label class="f">大会の名前</label><input type="text" id="fn" maxlength="30" placeholder="例：冬の部内戦" value="${esc(f.n)}"><label class="f">日付</label><input type="date" id="fd" value="${f.d}">
+    ${quickT ? '' : `<label class="f">形式</label><div class="fmt">${Object.entries(FMT).map(([k, v]) => `<button data-f="${k}" class="${f.fmt === k ? 'on' : ''}"><b>${v[0]}</b><span>${v[1]}</span></button>`).join('')}</div>`}
     ${f.fmt === 'se' ? `<div class="chips"><button class="chip ${f.third ? 'on' : ''}" id="o3">3位決定戦をする</button></div>` : ''}
     ${f.fmt === 'gl' ? `<div class="row"><div><label class="f">グループの数</label><select id="og">${[2, 3, 4, 6, 8].map(v => `<option ${f.groups === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div><label class="f">各グループから上がる人数</label><select id="oa">${[1, 2, 3, 4].map(v => `<option ${f.adv === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>` : ''}
     ${f.fmt === 'sw' ? `<label class="f">ラウンド数</label><select id="or">${[2, 3, 4, 5, 6, 7].map(v => `<option ${(f.rounds || Math.max(2, Math.ceil(Math.log2(Math.max(2, n))))) === v ? 'selected' : ''}>${v}</option>`).join('')}</select>` : ''}
@@ -282,11 +284,54 @@ function cell(ev, n, o) {
   const show = (v, k) => { const cls = v === null ? 'e' : o.done && !o.bye ? (o.w === k ? 'w' : 'l') : o.bye && v !== null ? 'w' : ''; const sc = o.m ? (k === 'a' ? o.m.sa : o.m.sb) : ''; return `<span class="${cls}">${v === null ? (o.ok ? '（不戦）' : '…') : esc(v)}<i>${sc}</i></span>`; };
   const can = o.ok && !o.bye && !o.skip; return `<button class="mt ${can && !o.done ? 'go' : ''}" data-n="${n.id}" ${can ? '' : 'disabled'}>${n.sec === 't' || n.sec === 'f' ? `<em>${n.lab}</em>` : ''}${show(o.a, 'a')}${show(o.b, 'b')}</button>`;
 }
+/* ---- トーナメント表の並べ方：列は回戦、高さは元の2試合のまん中 ---- */
+const BW = 138, BH = 70, GX = 30, GY = 12, TOP = 24;
+const vis = R => n => !(n.cond && (!R.GF || !R.GF.done || R.GF.w !== 'b'));
+function lay(G, sec, R) {
+  const ns = G.filter(n => n.sec === sec && vis(R)(n)), cols = [...new Set(ns.map(n => n.r))].sort((a, b) => a - b), pos = {}, sid = new Set(ns.map(n => n.id)); let stack = 0;
+  cols.forEach((r, ci) => ns.filter(n => n.r === r).forEach(n => { const src = n.s.filter(x => x.m && sid.has(x.m) && pos[x.m]); const y = src.length ? src.reduce((a, x) => a + pos[x.m].y, 0) / src.length : TOP + stack++ * (BH + GY); pos[n.id] = { x: ci * (BW + GX), y, n }; }));
+  /* 1列目より下の列で、元が無い試合（3位決定戦など）が重ならないように */
+  const ys = Object.values(pos); const H = Math.max(TOP + BH, ...ys.map(p => p.y + BH)), W = Math.max(BW, cols.length * (BW + GX) - GX);
+  const heads = cols.map((r, ci) => ({ x: ci * (BW + GX), t: ns.find(n => n.r === r).lab }));
+  const lines = []; for (const p of ys) for (const x of p.n.s) if (x.m && pos[x.m] && sid.has(x.m)) { const q = pos[x.m], done = R[x.m] && R[x.m].done; lines.push({ x1: q.x + BW, y1: q.y + BH / 2, x2: p.x, y2: p.y + BH / 2, on: done && x.r === 'w' }); }
+  return { pos, W, H, heads, lines };
+}
+function bkHTML(ev, G, R, sec) {
+  const L = lay(G, sec, R); if (!Object.keys(L.pos).length) return '';
+  const path = l => { const mx = l.x1 + GX / 2; return `<path d="M${l.x1},${l.y1}H${mx}V${l.y2}H${l.x2}" fill="none" stroke="${l.on ? '#c8372d' : '#cbb994'}" stroke-width="${l.on ? 2.5 : 1.5}"/>`; };
+  return `<div class="bk2"><div style="position:relative;width:${L.W}px;height:${L.H}px"><svg width="${L.W}" height="${L.H}" style="position:absolute;inset:0">${L.lines.map(path).join('')}</svg>${L.heads.map(h => `<small class="hd" style="left:${h.x}px;width:${BW}px">${esc(h.t)}</small>`).join('')}${Object.values(L.pos).map(p => `<div class="ab" style="left:${p.x}px;top:${p.y}px;width:${BW}px">${cell(ev, p.n, R[p.n.id])}</div>`).join('')}</div></div>`;
+}
 function bracketHTML(ev, G, R) {
-  const col = sec => { const ns = G.filter(n => n.sec === sec), rs = [...new Set(ns.map(n => n.r))]; return rs.map(r => { const rn = ns.filter(n => n.r === r); return `<div class="rd"><small>${rn[0].lab}</small>${rn.map(n => cell(ev, n, R[n.id])).join('')}</div>`; }).join(''); };
-  const t = G.filter(n => n.sec === 't'), f = G.filter(n => n.sec === 'f' && !(n.cond && (!R.GF || !R.GF.done || R.GF.w !== 'b')));
-  if (!G.some(n => n.sec === 'l')) return `<div class="bk">${col('w')}${t.length ? `<div class="rd"><small>3位決定戦</small>${t.map(n => cell(ev, n, R[n.id])).join('')}</div>` : ''}</div>`;
-  return `<p class="sec">勝者側</p><div class="bk">${col('w')}</div><p class="sec">敗者側（1回負けた人）</p><div class="bk">${col('l')}</div><p class="sec">総決勝</p><div class="bk"><div class="rd"><small>総決勝</small>${f.map(n => cell(ev, n, R[n.id])).join('')}</div></div><p class="note">敗者側から来た人が総決勝で勝つと、もう1戦（2回負けたら終わりのため）。</p>`;
+  if (!G.some(n => n.sec === 'l')) return bkHTML(ev, G, R, 'w') + (G.some(n => n.sec === 't') ? `<p class="sec">3位決定戦</p>${bkHTML(ev, G, R, 't')}` : '');
+  return `<p class="sec">勝者側</p>${bkHTML(ev, G, R, 'w')}<p class="sec">敗者側（1回負けた人）</p>${bkHTML(ev, G, R, 'l')}<p class="sec">総決勝</p>${bkHTML(ev, G, R, 'f')}<p class="note">敗者側から来た人が総決勝で勝つと、もう1戦（2回負けたら終わりのため）。</p>`;
+}
+/* ---- 画像で保存（共有できる端末なら共有シート） ---- */
+function bkImage(ev) {
+  const G = ev.G || (ev.fz && ev.fz.G), R = solve(ev, G), st = state(ev), secs = G.some(n => n.sec === 'l') ? [['w', '勝者側'], ['l', '敗者側'], ['f', '総決勝']] : [['w', ''], ['t', '3位決定戦']];
+  const Ls = secs.map(([k, t]) => ({ t, L: lay(G, k, R) })).filter(x => Object.keys(x.L.pos).length), PAD = 28, HEAD = st.champ ? 118 : 76;
+  const W = Math.max(360, ...Ls.map(x => x.L.W)) + PAD * 2, H = HEAD + Ls.reduce((a, x) => a + x.L.H + (x.t ? 34 : 6) + 16, 0) + PAD + 20, c = document.createElement('canvas'), k = 2; c.width = W * k; c.height = H * k; const g = c.getContext('2d'); g.scale(k, k);
+  const F = (w, z, m) => `${w} ${z}px ${m ? '"Hiragino Mincho ProN","Noto Serif CJK JP",serif' : 'system-ui,"Hiragino Sans","Noto Sans CJK JP",sans-serif'}`;
+  const fit = (t, w) => { t = String(t); while (t.length > 1 && g.measureText(t).width > w) t = t.slice(0, -1); return t; };
+  g.fillStyle = '#f6efe2'; g.fillRect(0, 0, W, H); g.fillStyle = '#c8372d'; g.fillRect(0, 0, W, 6);
+  g.fillStyle = '#2a1c10'; g.font = F(800, 24, 1); g.textBaseline = 'top'; g.fillText(fit(ev.n, W - PAD * 2), PAD, 22); g.font = F(500, 13); g.fillStyle = '#7d6a55'; g.fillText(`${ev.d.replace(/-/g, '/')}・${FMT[ev.f][0]}・${ev.pl.length}人・${ruleTxt(ev.rule)}`, PAD, 54);
+  if (st.champ) { g.fillStyle = '#fff6da'; g.strokeStyle = '#c88a00'; g.lineWidth = 2; g.beginPath(); g.roundRect(PAD, 78, W - PAD * 2, 30, 6); g.fill(); g.stroke(); g.fillStyle = '#9a6a00'; g.font = F(800, 15); g.fillText(fit(`優勝 ${st.champ}${st.second ? `　準優勝 ${st.second}` : ''}${st.third ? `　3位 ${st.third}` : ''}`, W - PAD * 2 - 20), PAD + 10, 85); }
+  let oy = HEAD;
+  for (const { t, L } of Ls) {
+    if (t) { g.fillStyle = '#8e1f18'; g.font = F(800, 14, 1); g.fillText(t, PAD, oy + 6); oy += 28; }
+    const ox = PAD;
+    for (const l of L.lines) { g.strokeStyle = l.on ? '#c8372d' : '#cbb994'; g.lineWidth = l.on ? 2.5 : 1.5; g.beginPath(); const mx = l.x1 + GX / 2; g.moveTo(ox + l.x1, oy + l.y1); g.lineTo(ox + mx, oy + l.y1); g.lineTo(ox + mx, oy + l.y2); g.lineTo(ox + l.x2, oy + l.y2); g.stroke(); }
+    g.font = F(800, 11); g.fillStyle = '#7d6a55'; for (const h of L.heads) { g.textAlign = 'center'; g.fillText(h.t, ox + h.x + BW / 2, oy + 4); } g.textAlign = 'left';
+    for (const p of Object.values(L.pos)) { const o = R[p.n.id], x = ox + p.x, y = oy + p.y, rh = BH / 2;
+      g.fillStyle = '#fffaf2'; g.strokeStyle = '#c9b28f'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(x, y, BW, BH, 7); g.fill(); g.stroke();
+      ['a', 'b'].forEach((kk, i) => { const v = o[kk], won = o.done && (o.bye ? v !== null : o.w === kk), yy = y + i * rh; if (won) { g.save(); g.beginPath(); g.roundRect(x, y, BW, BH, 7); g.clip(); g.fillStyle = '#2a1c10'; g.fillRect(x, yy, BW, rh); g.restore(); }
+        g.fillStyle = won ? '#fff' : v === null ? '#b3a38c' : o.done && !o.bye ? '#b3a38c' : '#2a1c10'; g.font = F(won ? 800 : 500, 13); g.textBaseline = 'middle'; g.fillText(fit(v === null ? (o.ok ? '（不戦）' : '') : v, BW - 34), x + 9, yy + rh / 2); if (o.m) { g.textAlign = 'right'; g.fillText(kk === 'a' ? o.m.sa : o.m.sb, x + BW - 9, yy + rh / 2); g.textAlign = 'left'; } g.textBaseline = 'top'; });
+      g.strokeStyle = '#e3d5bb'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y + rh); g.lineTo(x + BW, y + rh); g.stroke(); }
+    oy += L.H + 16;
+  }
+  g.fillStyle = '#b3a38c'; g.font = F(500, 11); g.textAlign = 'right'; g.fillText('対戦表', W - PAD, H - 22);
+  c.toBlob(async b => { const name = `${ev.n.replace(/[\\/:*?"<>|]/g, '')}.png`, file = new File([b], name, { type: 'image/png' });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: ev.n }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.download = name; a.href = URL.createObjectURL(b); a.click(); toast('画像を保存した'); }, 'image/png');
 }
 function standHTML(ev, T, adv) {
   return `<div class="tbl"><table><tr><th>位</th><th>名前</th><th>勝点</th><th>勝</th><th>負</th>${ev.draw ? '<th>分</th>' : ''}<th>得失</th>${ev.f === 'sw' ? '<th>SB</th>' : ''}</tr>${T.map((s, i) => `<tr class="${adv && i < adv ? 'up' : ''}"><td>${i + 1}</td><td class="nm">${esc(s.n)}</td><td><b>${s.pt}</b></td><td>${s.w}</td><td>${s.l}</td>${ev.draw ? `<td>${s.d}</td>` : ''}<td>${s.pf - s.pa > 0 ? '+' : ''}${s.pf - s.pa}</td>${ev.f === 'sw' ? `<td>${s.bh}</td>` : ''}</tr>`).join('')}</table></div>`;
@@ -310,7 +355,7 @@ function evView() {
   const top = done ? `<div class="champ"><small>${ev.f === 'team' ? '勝ったチーム' : '優勝'}</small><b>${esc(st.champ)}</b>${st.second ? `<span>準優勝 ${esc(st.second)}${st.third ? `　3位 ${esc(st.third)}` : ''}</span>` : ''}${ev.f === 'koh' && st.most ? `<span>最多連勝 ${esc(st.most[0])}（${st.most[1]}連勝）</span>` : ''}</div>` : '';
   main.innerHTML = `<button class="note" id="bk" style="padding:4px 0">‹ 大会の一覧</button><h2>${esc(ev.n)}</h2><p class="lead">${FMT[ev.f][0]}・${ev.pl.length}人・${ruleTxt(ev.rule)}${ev.draw ? '・引き分けあり' : ''}　残り${st.todo}試合</p>${top}${body}
   <h3>この大会の試合</h3><div class="list">${D.m.filter(m => m.ev === ev.id).sort((a, b) => b.t - a.t).map(mRow).join('') || '<p class="note">まだない。</p>'}</div>
-  <div style="height:16px"></div><div class="row"><button class="btn sub sm" id="ern">名前を変える</button><button class="btn sub sm" id="edl">大会を消す</button></div>`;
+  ${ev.G || ev.fz ? '<div style="height:16px"></div><button class="btn sm" id="eim">トーナメント表を画像で保存</button>' : ''}<div style="height:12px"></div><div class="row"><button class="btn sub sm" id="ern">名前を変える</button><button class="btn sub sm" id="edl">大会を消す</button></div>`;
   $('#bk').onclick = () => { view = null; render(); };
   const node = (G, id) => G.find(n => n.id === id);
   $$('[data-n]').forEach(b => b.onclick = () => { const G = ev.fz && node(ev.fz.G, b.dataset.n) && !node(ev.G || [], b.dataset.n) ? ev.fz.G : ev.G || ev.fz.G, R = solve(ev, G), o = R[b.dataset.n]; openMatch({ a: o.a, b: o.b, ev: ev.id, k: b.dataset.n, draw: false }); });
@@ -320,6 +365,7 @@ function evView() {
   if ($('#tgo')) $('#tgo').onclick = () => openMatch({ a: st.cur[0], b: st.cur[1], ev: ev.id, k: 'q' + st.log.length, draw: true });
   if ($('#tor')) $('#tor').onclick = () => teamEdit(ev);
   if ($('#swn')) $('#swn').onclick = () => { ev.sw.push(swissRound(ev)); save(); sGood(); render(); };
+  if ($('#eim')) $('#eim').onclick = () => bkImage(ev);
   $('#ern').onclick = () => { const s = sheet(`<label class="f">大会の名前</label><input type="text" id="rn" maxlength="30" value="${esc(ev.n)}"><div style="height:12px"></div><button class="btn" id="rk">変える</button>`); $('#rk', s).onclick = () => { ev.n = $('#rn', s).value.trim() || ev.n; save(); s.remove(); render(); }; };
   $('#edl').onclick = () => ask(`「${esc(ev.n)}」を消しますか？この大会の試合の記録も消えます。`, '消す', () => { D.ev = D.ev.filter(e => e !== ev); D.m = D.m.filter(m => m.ev !== ev.id); save(); view = null; render(); });
   bindRows();
