@@ -117,3 +117,8 @@ tr.up td{background:#fff3d0}
 .bk2 .ab{position:absolute}.bk2 .ab .mt{height:70px}.bk2 .ab .mt>span{min-height:0;height:35px;padding:0 9px}.bk2 .ab .mt>span+span{height:34px}
 .bk2 .mt em{display:none}
 .nx{border-color:var(--red);box-shadow:0 0 0 1.5px var(--red)}.nx small{font-size:12.5px;font-weight:800;color:var(--red2)}
+.fold{background:var(--card);border:1.5px solid var(--rule);border-radius:10px;padding:0 14px;margin-bottom:10px}.fold summary{padding:13px 0;font-weight:800;font-size:15px;cursor:pointer;list-style:none;display:flex;justify-content:space-between}.fold summary::after{content:'▾';color:var(--dim)}.fold[open] summary::after{content:'▴'}.fold summary::-webkit-details-marker{display:none}.fold[open]{padding-bottom:12px}
+.lnk{display:block;margin:10px auto 0;font-size:13px;color:var(--dim);text-decoration:underline;padding:4px}
+.lk{font-weight:700;text-decoration:underline;text-decoration-color:#c9b28f}
+.lv{display:flex;flex-direction:column;width:100%;text-align:left;gap:2px}.lv b{font:800 16px var(--min)}.lv span{font-size:12px;color:var(--dim);white-space:nowrap}
+table.cx td{min-width:34px;font-size:14px}

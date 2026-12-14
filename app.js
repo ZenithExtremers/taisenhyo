@@ -1,7 +1,7 @@
 /* 対戦表：大会（トーナメント・敗者復活・リーグ・リーグ→決勝T・勝ち抜き・スイス式）、練習の総当たり、審判モード、個人ページ */
 (function () {
 'use strict';
-const VER = '1.3.0', KEY = 'ore-no-taisenhyo';
+const VER = '1.4.0', KEY = 'ore-no-taisenhyo';
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -36,6 +36,7 @@ const ruleTxt = r => `${r.pts === 1 ? '1本勝負' : `${r.pts}本先取`}・${r.
 const win = m => m.w === 'a' ? m.a : m.w === 'b' ? m.b : null, lose = m => m.w === 'a' ? m.b : m.w === 'b' ? m.a : null;
 const score = m => `${m.sa}-${m.sb}`;
 
+const names = v => v.split(/[\s,、，]+/).map(x => x.trim()).filter(Boolean).map(x => x.slice(0, 16));
 /* ================= レートと個人成績 ================= */
 function rating() {
   const R = {}, g = n => R[n] === undefined ? (R[n] = 1500) : R[n];
@@ -88,6 +89,7 @@ function finish(o, r) {
   if (ev) clean(ev); save(); sGood(); toast(r.w === 'd' ? '引き分けを記録' : `${win(m)}の勝ちを記録`);
   if (o.done) o.done(m); render();
   if (ev && !old) setTimeout(() => afterRec(ev, before), 350);
+  if (!ev && o.pr && D.tab === 'pr') setTimeout(afterPr, 350);
 }
 
 /* ================= 審判モード ================= */
@@ -130,7 +132,7 @@ function referee(o, rule) {
 const FMT = {
   se: ['トーナメント', '負けたら終わり。3位決定戦もつけられる'],
   de: ['敗者復活トーナメント', '2回負けたら終わり（ダブルエリミネーション）'],
-  rr: ['リーグ戦', '全員と1回ずつ。勝ち点で順位'],
+  rr: ['総当たり（リーグ戦）', '全員と1回ずつ。勝ち点で順位'],
   gl: ['リーグ→決勝トーナメント', '予選リーグの上位が決勝トーナメントへ'],
   koh: ['勝ち抜き戦', '勝った人が残り、次の挑戦者と戦う'],
   team: ['団体勝ち抜き戦', '2チームの先鋒から。勝った人が残る'],
@@ -236,17 +238,21 @@ function chain(ev) {
 /* ================= 画面：大会 ================= */
 function evList() {
   $('#ttl').textContent = '対戦表';
-  main.innerHTML = `<h2>大会</h2><p class="lead">大会を作ると、組み合わせ・順位・優勝が自動で決まる。何個でも残せる。</p><button class="btn" id="eq">トーナメントを作る</button><div style="height:10px"></div><button class="btn sub" id="en">ほかの形式で大会を作る</button><div style="height:6px"></div>
-  <div class="list">${D.ev.slice().sort((a, b) => b.c - a.c).map(e => { const s = state(e); return `<button data-e="${e.id}"><div><b>${esc(e.n)}</b><span><span class="tag ${s.champ ? 'g' : s.todo < s.total ? 'r' : 'l'}" style="display:inline">${s.champ ? '終了' : s.todo < s.total ? '進行中' : '準備'}</span>${FMT[e.f][0]}・${e.pl.length}人・${e.d.replace(/-/g, '/')}${s.champ ? `・優勝 ${esc(s.champ)}` : ''}</span></div><span>›</span></button>`; }).join('') || '<p class="note" style="padding:14px 0">まだ大会がない。</p>'}</div>`;
-  $('#en').onclick = () => { sTap(); evNew(); }; $('#eq').onclick = () => { sTap(); evNew(true); };
-  $$('[data-e]').forEach(b => b.onclick = () => { sTap(); view = b.dataset.e; render(); });
+  const ev = D.ev.slice().sort((a, b) => b.c - a.c), live = ev.filter(e => { const s = state(e); return s.champ == null && nextOf(e); });
+  main.innerHTML = `<h2>大会</h2><p class="lead">作ると、組み合わせ・順位・優勝が自動で決まる。何個でも残せる。</p>
+  <div class="row"><button class="btn" id="eq">トーナメント</button><button class="btn" id="er">総当たり</button></div><div style="height:10px"></div><button class="btn sub sm" id="en">ほかの形式（敗者復活・勝ち抜き・スイス式など）</button>
+  ${live.length ? `<h3>進行中</h3>${live.map(e => { const n = nextOf(e), s = state(e); return `<div class="card nx" style="padding:12px"><button class="lv" data-e="${e.id}"><b>${esc(e.n)}</b><span>${FMT[e.f][0]}・残り${s.todo}試合 ›</span></button><div class="vs" style="margin:8px 0"><b class="a">${esc(n.a)}</b><i>${esc(n.lab)}</i><b>${esc(n.b)}</b></div><div class="row"><button class="btn sm" data-gr="${e.id}">審判モード</button><button class="btn sub sm" data-gq="${e.id}">結果だけ入れる</button></div></div>`; }).join('')}` : ''}
+  <h3>大会の一覧</h3><div class="list">${ev.map(e => { const s = state(e); return `<button data-e="${e.id}"><div><b>${esc(e.n)}</b><span><span class="tag ${s.champ ? 'g' : s.todo < s.total ? 'r' : 'l'}" style="display:inline">${s.champ ? '終了' : s.todo < s.total ? '進行中' : '準備'}</span>${FMT[e.f][0]}・${e.pl.length}人・${e.d.replace(/-/g, '/')}${s.champ ? `・優勝 ${esc(s.champ)}` : ''}</span></div><span>›</span></button>`; }).join('') || '<p class="note" style="padding:14px 0">まだ大会がない。</p>'}</div>`;
+  $('#en').onclick = () => { sTap(); evNew(); }; $('#eq').onclick = () => { sTap(); evNew('se'); }; $('#er').onclick = () => { sTap(); evNew('rr'); };
+  $$('[data-e]').forEach(b => b.onclick = () => { sTap(); view = b.dataset.e; render(); scrollTo(0, 0); });
+  $$('[data-gr]').forEach(b => b.onclick = () => goNext(evOf(b.dataset.gr), true)); $$('[data-gq]').forEach(b => b.onclick = () => goNext(evOf(b.dataset.gq), false));
 }
 function evNew(quickT) {
-  const f = { n: '', d: day(), fmt: 'se', third: true, sel: D.pl.slice(), rule: Object.assign({}, D.rule), groups: 2, adv: 2, rounds: 0, laps: 1, shuf: true, draw: false };
+  const f = { n: '', d: day(), fmt: quickT || 'se', third: true, sel: D.pl.slice(), rule: Object.assign({}, D.rule), groups: 2, adv: 2, rounds: 0, laps: 1, shuf: true, draw: quickT === 'rr' };
   const s = sheet(''), box = s.firstChild;
   const draw = () => {
     const n = f.sel.length, lg = ['rr', 'gl', 'sw'].includes(f.fmt);
-    box.innerHTML = `<h2>${quickT ? 'トーナメントを作る' : '新しい大会'}</h2><label class="f">大会の名前</label><input type="text" id="fn" maxlength="30" placeholder="例：冬の部内戦" value="${esc(f.n)}"><label class="f">日付</label><input type="date" id="fd" value="${f.d}">
+    box.innerHTML = `<h2>${quickT === 'se' ? 'トーナメントを作る' : quickT === 'rr' ? '総当たりを作る' : '新しい大会'}</h2><label class="f">大会の名前</label><input type="text" id="fn" maxlength="30" placeholder="例：冬の部内戦" value="${esc(f.n)}"><label class="f">日付</label><input type="date" id="fd" value="${f.d}">
     ${quickT ? '' : `<label class="f">形式</label><div class="fmt">${Object.entries(FMT).map(([k, v]) => `<button data-f="${k}" class="${f.fmt === k ? 'on' : ''}"><b>${v[0]}</b><span>${v[1]}</span></button>`).join('')}</div>`}
     ${f.fmt === 'se' ? `<div class="chips"><button class="chip ${f.third ? 'on' : ''}" id="o3">3位決定戦をする</button></div>` : ''}
     ${f.fmt === 'gl' ? `<div class="row"><div><label class="f">グループの数</label><select id="og">${[2, 3, 4, 6, 8].map(v => `<option ${f.groups === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div><label class="f">各グループから上がる人数</label><select id="oa">${[1, 2, 3, 4].map(v => `<option ${f.adv === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>` : ''}
@@ -255,8 +261,8 @@ function evNew(quickT) {
     ${f.fmt === 'team' ? `<p class="note" style="margin-top:8px">下で選んだ人を、選んだ順に交互で2チームに分けます（あとで並べ替えできます）。</p>` : ''}
     <label class="f">試合のルール</label><div class="row"><select id="rp">${[[1, '1本勝負'], [2, '2本先取'], [3, '3本先取'], [0, '本数なし（時間まで）']].map(([v, t]) => `<option value="${v}" ${f.rule.pts === v ? 'selected' : ''}>${t}</option>`).join('')}</select><select id="rs">${[[60, '1分'], [90, '1分30秒'], [120, '2分'], [180, '3分'], [300, '5分'], [0, '時間なし']].map(([v, t]) => `<option value="${v}" ${f.rule.sec === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     ${lg ? `<div class="chips"><button class="chip ${f.draw ? 'on' : ''}" id="odr">引き分けあり（リーグ戦のみ）</button></div>` : ''}
-    <label class="f">出る人（${n}人）${f.fmt === 'koh' || f.fmt === 'team' ? '・タップした順が出る順' : ''}</label><div class="chips">${D.pl.map(p => `<button class="chip ${f.sel.includes(p) ? 'on' : ''}" data-p="${esc(p)}">${f.sel.includes(p) && (f.fmt === 'koh' || f.fmt === 'team') ? f.sel.indexOf(p) + 1 + '. ' : ''}${esc(p)}</button>`).join('')}</div>
-    <div class="row" style="grid-template-columns:1fr auto"><input type="text" id="fa" maxlength="16" placeholder="新しい人を足す"><button class="btn sm" id="fab" style="min-width:70px">足す</button></div>
+    <div class="chips" style="margin-bottom:0"><button class="chip" id="sa">全員</button><button class="chip" id="sn">全員外す</button></div><label class="f">出る人（${n}人）${f.fmt === 'koh' || f.fmt === 'team' ? '・タップした順が出る順' : ''}</label><div class="chips">${D.pl.map(p => `<button class="chip ${f.sel.includes(p) ? 'on' : ''}" data-p="${esc(p)}">${f.sel.includes(p) && (f.fmt === 'koh' || f.fmt === 'team') ? f.sel.indexOf(p) + 1 + '. ' : ''}${esc(p)}</button>`).join('')}</div>
+    <div class="row" style="grid-template-columns:1fr auto"><input type="text" id="fa" maxlength="16" placeholder="新しい人（空白で区切ると何人でも）"><button class="btn sm" id="fab" style="min-width:70px">足す</button></div>
     ${['se', 'de', 'gl'].includes(f.fmt) ? `<div class="chips"><button class="chip ${f.shuf ? 'on' : ''}" id="osh">組み合わせをくじで決める</button></div><p class="note">くじにしないと、レートの高い順に強い人どうしが後で当たるように並べます。</p>` : ''}
     <div style="height:14px"></div><button class="btn" id="fgo">大会を作る</button>`;
     const keep = () => { f.n = $('#fn', box).value; f.d = $('#fd', box).value || day(); };
@@ -265,14 +271,15 @@ function evNew(quickT) {
     const sl = (id, k, tr = Number) => { const e = $(id, box); if (e) e.onchange = () => { keep(); f[k] = tr(e.value); draw(); }; }; sl('#og', 'groups'); sl('#oa', 'adv'); sl('#or', 'rounds'); sl('#ol', 'laps');
     $('#rp', box).onchange = e => { f.rule.pts = +e.target.value; }; $('#rs', box).onchange = e => { f.rule.sec = +e.target.value; };
     $$('[data-p]', box).forEach(b => b.onclick = () => { keep(); const p = b.dataset.p; f.sel = f.sel.includes(p) ? f.sel.filter(x => x !== p) : f.sel.concat(p); draw(); });
-    const add = () => { keep(); const v = $('#fa', box).value.trim(); if (!v) return; if (!D.pl.includes(v)) D.pl.push(v); if (!f.sel.includes(v)) f.sel.push(v); save(); draw(); $('#fa', box).focus(); };
+    const add = () => { keep(); const vs = names($('#fa', box).value); if (!vs.length) return; for (const v of vs) { if (!D.pl.includes(v)) D.pl.push(v); if (!f.sel.includes(v)) f.sel.push(v); } save(); draw(); $('#fa', box).focus(); };
+    $('#sa', box).onclick = () => { keep(); f.sel = D.pl.slice(); draw(); }; $('#sn', box).onclick = () => { keep(); f.sel = []; draw(); };
     $('#fab', box).onclick = add; $('#fa', box).onkeydown = e => { if (e.key === 'Enter') add(); };
     $('#fgo', box).onclick = () => { keep(); const min = f.fmt === 'gl' ? f.groups * 2 : f.fmt === 'de' ? 3 : 2; if (f.sel.length < min) return toast(`${min}人以上えらんでください`); if (f.sel.length > 64) return toast('64人まで'); s.remove(); makeEv(f); };
   }; draw();
 }
 function makeEv(f) {
   const R = rating(), byR = f.sel.slice().sort((a, b) => (R[b] || 1500) - (R[a] || 1500)), order = ['se', 'de', 'gl'].includes(f.fmt) && f.shuf ? shuffle(f.sel) : byR;
-  const ev = { id: uid(), c: Date.now(), n: f.n.trim() || `${FMT[f.fmt][0]} ${md(Date.now())}`, d: f.d, f: f.fmt, pl: f.sel.slice(), rule: { pts: f.rule.pts, sec: f.rule.sec }, draw: ['rr', 'gl', 'sw'].includes(f.fmt) && f.draw };
+  const ev = { id: uid(), c: Date.now(), n: f.n.trim() || `${FMT[f.fmt][0].replace(/（.*）/, '')} ${md(Date.now())}`, d: f.d, f: f.fmt, pl: f.sel.slice(), rule: { pts: f.rule.pts, sec: f.rule.sec }, draw: ['rr', 'gl', 'sw'].includes(f.fmt) && f.draw };
   if (f.fmt === 'se') Object.assign(ev, single(order, f.third));
   if (f.fmt === 'de') Object.assign(ev, dbl(order));
   if (f.fmt === 'gl') { const g = Array.from({ length: f.groups }, () => []); order.forEach((p, i) => { const r = Math.floor(i / f.groups), c = i % f.groups; g[r % 2 ? f.groups - 1 - c : c].push(p); }); ev.gr = g; ev.adv = f.adv; }
@@ -339,6 +346,10 @@ function bkImage(ev) {
     try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: ev.n }); return; } } catch (e) { if (e.name === 'AbortError') return; }
     const a = document.createElement('a'); a.download = name; a.href = URL.createObjectURL(b); a.click(); toast('画像を保存した'); }, 'image/png');
 }
+function crossHTML(M, ms) {
+  const H = {}; for (const m of ms) for (const [x, y, me] of [[m.a, m.b, 'a'], [m.b, m.a, 'b']]) { const k = x + '\u0000' + y, h = H[k] || (H[k] = { w: 0, l: 0, d: 0 }); if (m.w === 'd') h.d++; else if (m.w === me) h.w++; else h.l++; }
+  return `<div class="tbl"><table class="cx"><tr><th></th>${M.map(m => `<th>${esc(m.slice(0, 4))}</th>`).join('')}<th>勝</th></tr>${M.map(a => { let w = 0; const row = M.map(b => { if (a === b) return '<td class="me"></td>'; const h = H[a + '\u0000' + b]; if (!h) return `<td class="p" data-va="${esc(a)}" data-vb="${esc(b)}">・</td>`; w += h.w; const one = h.w + h.l + h.d === 1; return `<td class="p ${h.w > h.l ? 'w' : h.w < h.l ? 'l' : ''}" data-va="${esc(a)}" data-vb="${esc(b)}">${one ? (h.w ? '○' : h.l ? '●' : '△') : `${h.w}-${h.l}${h.d ? '-' + h.d : ''}`}</td>`; }).join(''); return `<tr><th>${esc(a.slice(0, 5))}</th>${row}<td><b>${w}</b></td></tr>`; }).join('')}</table></div><p class="note">行の人から見た結果（○勝ち ●負け △引き分け、2回以上は 勝-負）。マスをタップで因縁の記録。</p>`;
+}
 function standHTML(ev, T, adv) {
   return `<div class="tbl"><table><tr><th>位</th><th>名前</th><th>勝点</th><th>勝</th><th>負</th>${ev.draw ? '<th>分</th>' : ''}<th>得失</th>${ev.f === 'sw' ? '<th>SB</th>' : ''}</tr>${T.map((s, i) => `<tr class="${adv && i < adv ? 'up' : ''}"><td>${i + 1}</td><td class="nm">${esc(s.n)}</td><td><b>${s.pt}</b></td><td>${s.w}</td><td>${s.l}</td>${ev.draw ? `<td>${s.d}</td>` : ''}<td>${s.pf - s.pa > 0 ? '+' : ''}${s.pf - s.pa}</td>${ev.f === 'sw' ? `<td>${s.bh}</td>` : ''}</tr>`).join('')}</table></div>`;
 }
@@ -350,7 +361,7 @@ function nextOf(ev) {
     const c = G.filter(n => { const o = R[n.id]; return o.ok && !o.bye && !o.skip && !o.done; }).sort((x, y) => key(x) - key(y))[0]; return c ? { a: R[c.id].a, b: R[c.id].b, k: c.id, lab: c.lab, draw: false } : null; };
   const pairs = (P, pre, lab) => { const p = P.find(p => !mOf(ev, `${pre}${p[0]}\u0000${p[1]}`)); return p ? { a: p[0], b: p[1], k: `${pre}${p[0]}\u0000${p[1]}`, lab, draw: ev.draw } : null; };
   if (ev.f === 'se' || ev.f === 'de') return graph(ev.G);
-  if (ev.f === 'rr') return pairs(rrPairs(ev.pl).sort((x, y) => x[2] - y[2]), 'rr:', 'リーグ戦');
+  if (ev.f === 'rr') return pairs(rrPairs(ev.pl).sort((x, y) => x[2] - y[2]), 'rr:', '総当たり');
   if (ev.f === 'gl') { if (ev.fz) return graph(ev.fz.G); const all = []; ev.gr.forEach((g, gi) => rrPairs(g).forEach(p => all.push([p[0], p[1], p[2], gi]))); const p = all.sort((x, y) => x[2] - y[2] || x[3] - y[3]).find(p => !mOf(ev, `g${p[3]}:${p[0]}\u0000${p[1]}`)); return p ? { a: p[0], b: p[1], k: `g${p[3]}:${p[0]}\u0000${p[1]}`, lab: `${'ABCDEFGH'[p[3]]}グループ`, draw: ev.draw } : null; }
   if (ev.f === 'sw') { const ri = ev.sw.length - 1, r = ev.sw[ri], i = r.findIndex((p, i) => p[1] !== null && !mOf(ev, `s${ri}-${i}`)); return i < 0 ? null : { a: r[i][0], b: r[i][1], k: `s${ri}-${i}`, lab: `第${ri + 1}ラウンド`, draw: ev.draw }; }
   if (ev.f === 'koh') return st.next ? { a: st.king, b: st.next, k: 'q' + st.log.length, lab: `${st.king} ${st.streak}連勝中`, draw: false } : null;
@@ -392,7 +403,7 @@ function evView() {
   const ev = evOf(view); if (!ev) { view = null; return evList(); } $('#ttl').textContent = ev.n; const st = state(ev), done = st.champ != null;
   let body = '';
   if (ev.f === 'se' || ev.f === 'de') body = bracketHTML(ev, ev.G, st.R);
-  if (ev.f === 'rr') body = `<h3>順位</h3>${standHTML(ev, table(ev, ev.pl))}<h3>対戦 <small>${st.total - st.todo}/${st.total}</small></h3>${pairsHTML(ev, rrPairs(ev.pl), 'rr:')}`;
+  if (ev.f === 'rr') body = `<h3>総当たり表</h3>${crossHTML(ev.pl, D.m.filter(m => m.ev === ev.id))}<h3>順位</h3>${standHTML(ev, table(ev, ev.pl))}<h3>対戦 <small>${st.total - st.todo}/${st.total}</small></h3>${pairsHTML(ev, rrPairs(ev.pl), 'rr:')}`;
   if (ev.f === 'gl') {
     body = ev.gr.map((g, gi) => `<h3>${'ABCDEFGH'[gi]}グループ</h3>${standHTML(ev, table(ev, g, `g${gi}:`), ev.adv)}<details ${ev.fz ? '' : 'open'}><summary class="note" style="padding:6px 0">対戦（${rrPairs(g).filter(p => mOf(ev, `g${gi}:${p[0]}\u0000${p[1]}`)).length}/${rrPairs(g).length}）</summary>${pairsHTML(ev, rrPairs(g), `g${gi}:`)}</details>`).join('');
     body += ev.fz ? `<h3>決勝トーナメント</h3>${bracketHTML(ev, ev.fz.G, st.R)}` : `<div style="height:12px"></div><button class="btn" id="mkf" ${st.gdone ? '' : 'disabled'}>決勝トーナメントを作る</button><p class="note" style="margin-top:6px">${st.gdone ? '各グループの上位' + ev.adv + '人が進みます。' : '予選リーグが全部終わると作れます。'}</p>`;
@@ -407,7 +418,7 @@ function evView() {
   main.innerHTML = `<button class="note" id="bk" style="padding:4px 0">‹ 大会の一覧</button><h2>${esc(ev.n)}</h2><p class="lead">${FMT[ev.f][0]}・${ev.pl.length}人・${ruleTxt(ev.rule)}${ev.draw ? '・引き分けあり' : ''}　残り${st.todo}試合</p>${top}${nextHTML(ev)}${body}
   <h3>この大会の試合</h3><div class="list">${D.m.filter(m => m.ev === ev.id).sort((a, b) => b.t - a.t).map(mRow).join('') || '<p class="note">まだない。</p>'}</div>
   ${ev.G || ev.fz ? '<div style="height:16px"></div><button class="btn sm" id="eim">トーナメント表を画像で保存</button>' : ''}<div style="height:12px"></div><div class="row"><button class="btn sub sm" id="ern">名前を変える</button><button class="btn sub sm" id="edl">大会を消す</button></div>`;
-  $('#bk').onclick = () => { view = null; render(); }; bindNext(ev);
+  $('#bk').onclick = () => { view = null; render(); }; bindNext(ev); $$('[data-va]').forEach(e => e.onclick = () => rival(e.dataset.va, e.dataset.vb));
   const node = (G, id) => G.find(n => n.id === id);
   $$('[data-n]').forEach(b => b.onclick = () => { const G = ev.fz && node(ev.fz.G, b.dataset.n) && !node(ev.G || [], b.dataset.n) ? ev.fz.G : ev.G || ev.fz.G, R = solve(ev, G), o = R[b.dataset.n]; openMatch({ a: o.a, b: o.b, ev: ev.id, k: b.dataset.n, draw: false }); });
   $$('.pair[data-k]').forEach(b => b.onclick = () => openMatch({ a: b.dataset.a, b: b.dataset.b, ev: ev.id, k: decodeURIComponent(b.dataset.k), draw: ev.draw }));
@@ -431,27 +442,41 @@ function mRow(m) { const ev = m.ev ? evOf(m.ev) : null; const tk = (m.tk || []).
 function bindRows() { $$('[data-rx]').forEach(b => b.onclick = () => ask('この記録を消しますか？', '消す', () => { D.m = D.m.filter(m => m.id !== b.dataset.rx); save(); render(); })); }
 
 /* ================= 画面：練習・総当たり ================= */
-let span = 'all', only = 'pr', pick = [null, null];
+let span = 'today', only = 'pr', pick = [null, null];
+/* 今日の参加者（来ていない人は外せる） */
+const todayPl = () => { if (!D.td || D.td.d !== day()) D.td = { d: day(), pl: D.pl.slice(), seen: D.pl.slice(), skip: [] }; const T = D.td; T.seen = T.seen || T.pl.slice(); for (const n of D.pl) if (!T.seen.includes(n)) { T.seen.push(n); T.pl.push(n); } /* 新しく足した人は今日も参加 */ T.pl = D.pl.filter(n => T.pl.includes(n)); return T.pl; };
+const tdyMs = () => D.m.filter(m => !m.ev && day(m.t) === day());
+function prNext() { const T = todayPl(), ms = tdyMs(), P = rrPairs(T).sort((x, y) => x[2] - y[2]), dn = p => ms.some(m => (m.a === p[0] && m.b === p[1]) || (m.a === p[1] && m.b === p[0])), sk = D.td.skip || [];
+  const rest = P.filter(p => !dn(p)), key = p => p[0] + '\u0000' + p[1]; rest.sort((x, y) => sk.includes(key(x)) - sk.includes(key(y))); return { P, rest, n: rest[0] || null, done: P.length - rest.length, dn, key }; }
+function prGo(ref, a, b) { const o = { a, b, ev: '', k: '', draw: true, pr: 1 }; ref ? referee(o, D.rule) : quick(o, D.rule, null); }
 function practice() {
-  $('#ttl').textContent = '対戦表'; const M = D.pl;
+  $('#ttl').textContent = '対戦表'; const M = D.pl, T = todayPl(), X = prNext(), n = X.n;
   const from = span === 'month' ? new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime() : span === 'today' ? new Date(new Date().setHours(0, 0, 0, 0)).getTime() : 0;
-  const ms = D.m.filter(m => m.t >= from && (only === 'all' || !m.ev)), H = {};
-  for (const m of ms) for (const [x, y, me] of [[m.a, m.b, 'a'], [m.b, m.a, 'b']]) { const k = x + '\u0000' + y, h = H[k] || (H[k] = { w: 0, l: 0, d: 0 }); if (m.w === 'd') h.d++; else if (m.w === me) h.w++; else h.l++; }
-  const R = rating(), tdy = D.m.filter(m => !m.ev && day(m.t) === day()), P = rrPairs(M), dn = p => tdy.some(m => (m.a === p[0] && m.b === p[1]) || (m.a === p[1] && m.b === p[0]));
-  main.innerHTML = `<h2>練習・総当たり</h2><p class="lead">部内の練習試合を記録する。総当たり表と順位（レート）が自動でできる。</p>
-  ${M.length < 2 ? '<p class="note">選手のページで2人以上足すと始められる。</p>' : `<div class="card"><b>練習試合</b><div class="row" style="margin-top:8px"><select id="pa">${M.map(m => `<option ${pick[0] === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select><select id="pb">${M.map((m, i) => `<option ${pick[1] === m || (pick[1] === null && i === 1) ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div><div style="height:10px"></div><div class="row"><button class="btn" id="pr">審判モード</button><button class="btn sub" id="pq">結果だけ入れる</button></div></div>
-  <div class="chips">${[['all', '全期間'], ['month', '今月'], ['today', '今日']].map(([k, n]) => `<button class="chip ${span === k ? 'on' : ''}" data-sp="${k}">${n}</button>`).join('')}<button class="chip ${only === 'all' ? 'on' : ''}" id="oa">大会の試合も入れる</button></div>
-  <h3>総当たり表</h3><p class="note">行の人から見た 勝-負(-分)。マスをタップで因縁の記録。</p><div class="tbl"><table><tr><th></th>${M.map(m => `<th>${esc(m.slice(0, 5))}</th>`).join('')}</tr>${M.map(a => `<tr><th>${esc(a.slice(0, 6))}</th>${M.map(b => { if (a === b) return '<td class="me"></td>'; const h = H[a + '\u0000' + b]; return `<td class="p ${h ? h.w > h.l ? 'w' : h.w < h.l ? 'l' : '' : ''}" data-va="${esc(a)}" data-vb="${esc(b)}">${h ? `${h.w}-${h.l}${h.d ? '-' + h.d : ''}` : '・'}</td>`; }).join('')}</tr>`).join('')}</table></div>
-  <h3>レート順</h3><div class="tbl"><table><tr><th>位</th><th>名前</th><th>レート</th><th>勝</th><th>負</th><th>分</th></tr>${M.slice().sort((a, b) => (R[b] || 1500) - (R[a] || 1500)).map((n, i) => { const p = person(n); return `<tr><td>${i + 1}</td><td class="nm">${esc(n)}</td><td><b>${Math.round(R[n] || 1500)}</b></td><td>${p.w}</td><td>${p.l}</td><td>${p.d}</td></tr>`; }).join('')}</table></div><p class="note">レートは大会もふくむ全部の試合から計算（はじめは1500）。</p>
-  <h3>今日の総当たり <small>${P.filter(dn).length}/${P.length}</small></h3>${P.map(p => `<button class="pair ${dn(p) ? 'done' : ''}" data-qa="${esc(p[0])}" data-qb="${esc(p[1])}"><b>${esc(p[0])}　対　${esc(p[1])}</b><span>${dn(p) ? '済' : '›'}</span></button>`).join('')}`}
-  <h3>最近の練習試合</h3><div class="list">${D.m.filter(m => !m.ev).sort((a, b) => b.t - a.t).slice(0, 30).map(mRow).join('') || '<p class="note">まだない。</p>'}</div>`;
-  const go = ref => { const a = $('#pa').value, b = $('#pb').value; if (a === b) return toast('同じ人どうしはできない'); pick = [a, b]; const o = { a, b, ev: '', k: '', draw: true }; ref ? referee(o, D.rule) : quick(o, D.rule, null); };
+  const ms = D.m.filter(m => m.t >= from && (only === 'all' || !m.ev)), R = rating();
+  main.innerHTML = `<h2>練習・総当たり</h2><p class="lead">今日来ている人で総当たり。順番に「次の対戦」を押していくだけ。</p>
+  ${M.length < 2 ? '<div class="card"><p>まず選手を2人以上足す。</p><div style="height:10px"></div><button class="btn" id="gopl">選手を足す</button></div>' : `
+  <div class="card nx"><small>次の対戦　今日の総当たり ${X.done}/${X.P.length}</small>${n ? `<div class="vs" style="margin:8px 0 10px"><b class="a">${esc(n[0])}</b><i>対</i><b>${esc(n[1])}</b></div><div class="row"><button class="btn" id="nr">審判モード</button><button class="btn sub" id="nq">結果だけ入れる</button></div>${X.rest.length > 1 ? '<button class="lnk" id="nsk">この対戦をあとに回す</button>' : ''}` : `<p style="margin:10px 0;font-weight:800">${X.P.length ? '今日の総当たりは全部終わった！' : '今日の参加者を2人以上えらんで'}</p>`}</div>
+  <details class="fold"><summary>今日の参加者 ${T.length}/${M.length}人</summary><div class="chips">${M.map(m => `<button class="chip ${T.includes(m) ? 'on' : ''}" data-tp="${esc(m)}">${esc(m)}</button>`).join('')}</div><p class="note">外した人は今日の総当たりに入らない。</p></details>
+  <details class="fold"><summary>今日の組み合わせ ${X.done}/${X.P.length}</summary>${X.P.map(p => `<button class="pair ${X.dn(p) ? 'done' : ''}" data-qa="${esc(p[0])}" data-qb="${esc(p[1])}"><b>${esc(p[0])}　対　${esc(p[1])}</b><span>${X.dn(p) ? '済' : '›'}</span></button>`).join('')}</details>
+  <details class="fold"><summary>好きな2人で組む</summary><div class="row" style="margin-top:8px"><select id="pa">${M.map(m => `<option ${pick[0] === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select><select id="pb">${M.map((m, i) => `<option ${pick[1] === m || (pick[1] === null && i === 1) ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div><div style="height:10px"></div><div class="row"><button class="btn sm" id="pr">審判モード</button><button class="btn sub sm" id="pq">結果だけ入れる</button></div></details>
+  <h3>総当たり表</h3><div class="chips">${[['today', '今日'], ['month', '今月'], ['all', '全期間']].map(([k, nm]) => `<button class="chip ${span === k ? 'on' : ''}" data-sp="${k}">${nm}</button>`).join('')}<button class="chip ${only === 'all' ? 'on' : ''}" id="oa">大会の試合も入れる</button></div>${crossHTML(span === 'today' ? T : M, ms)}
+  <details class="fold"><summary>最近の練習試合</summary><div class="list">${D.m.filter(m => !m.ev).sort((a, b) => b.t - a.t).slice(0, 30).map(mRow).join('') || '<p class="note">まだない。</p>'}</div></details>
+  <h3>レート順</h3><div class="tbl"><table><tr><th>位</th><th>名前</th><th>レート</th><th>勝</th><th>負</th><th>分</th></tr>${M.slice().sort((a, b) => (R[b] || 1500) - (R[a] || 1500)).map((nm, i) => { const p = person(nm); return `<tr><td>${i + 1}</td><td class="nm"><button class="lk" data-pp="${esc(nm)}">${esc(nm)}</button></td><td><b>${Math.round(R[nm] || 1500)}</b></td><td>${p.w}</td><td>${p.l}</td><td>${p.d}</td></tr>`; }).join('')}</table></div><p class="note">レートは大会もふくむ全部の試合から計算（はじめは1500）。名前をタップで個人ページ。</p>`}`;
+  if ($('#gopl')) $('#gopl').onclick = () => { D.tab = 'pl'; view = null; save(); render(); setTimeout(() => $('#ln') && $('#ln').focus(), 50); };
+  if (n) { $('#nr').onclick = () => prGo(true, n[0], n[1]); $('#nq').onclick = () => prGo(false, n[0], n[1]); if ($('#nsk')) $('#nsk').onclick = () => { D.td.skip = (D.td.skip || []).concat(X.key(n)); save(); render(); }; }
+  $$('[data-tp]').forEach(b => b.onclick = () => { const t = b.dataset.tp, l = todayPl(); D.td.pl = l.includes(t) ? l.filter(x => x !== t) : M.filter(x => l.includes(x) || x === t); save(); render(); const d = $$('.fold')[0]; if (d) d.open = true; });
+  const go = ref => { const a = $('#pa').value, b = $('#pb').value; if (a === b) return toast('同じ人どうしはできない'); pick = [a, b]; prGo(ref, a, b); };
   if ($('#pr')) { $('#pr').onclick = () => go(true); $('#pq').onclick = () => go(false); }
   $$('[data-sp]').forEach(b => b.onclick = () => { span = b.dataset.sp; render(); }); if ($('#oa')) $('#oa').onclick = () => { only = only === 'all' ? 'pr' : 'all'; render(); };
-  $$('[data-qa]').forEach(b => b.onclick = () => { pick = [b.dataset.qa, b.dataset.qb]; render(); scrollTo({ top: 0, behavior: 'smooth' }); });
+  $$('[data-qa]').forEach(b => b.onclick = () => { const s = sheet(`<div class="vs"><b class="a">${esc(b.dataset.qa)}</b><i>対</i><b>${esc(b.dataset.qb)}</b></div><div style="display:grid;gap:10px"><button class="btn" id="xr">審判モード</button><button class="btn sub" id="xq">結果だけ入れる</button></div>`); $('#xr', s).onclick = () => { s.remove(); prGo(true, b.dataset.qa, b.dataset.qb); }; $('#xq', s).onclick = () => { s.remove(); prGo(false, b.dataset.qa, b.dataset.qb); }; });
   $$('[data-va]').forEach(e => e.onclick = () => rival(e.dataset.va, e.dataset.vb));
+  $$('[data-pp]').forEach(b => b.onclick = () => { D.tab = 'pl'; view = 'p:' + b.dataset.pp; save(); render(); scrollTo(0, 0); });
   bindRows();
 }
+/* 練習の記録のあと、今日の総当たりの次をすぐ出す */
+function afterPr() { const X = prNext(), n = X.n; if (!n) { if (X.P.length && X.done === X.P.length) toast('今日の総当たりは全部終わった！'); return; }
+  const s = sheet(`<p class="note" style="text-align:center">次の対戦　今日の総当たり ${X.done}/${X.P.length}</p><div class="vs"><b class="a">${esc(n[0])}</b><i>対</i><b>${esc(n[1])}</b></div><div style="display:grid;gap:10px"><button class="btn" id="ar">審判モードで始める</button><button class="btn sub" id="aq">結果だけ入れる</button><button class="btn sub" id="al">あとで</button></div>`);
+  $('#ar', s).onclick = () => { s.remove(); prGo(true, n[0], n[1]); }; $('#aq', s).onclick = () => { s.remove(); prGo(false, n[0], n[1]); }; $('#al', s).onclick = () => s.remove(); }
 function rival(a, b) {
   const l = D.m.filter(m => (m.a === a && m.b === b) || (m.a === b && m.b === a)).sort((x, y) => y.t - x.t); let w = 0, lo = 0, d = 0; for (const m of l) { if (m.w === 'd') d++; else if (win(m) === a) w++; else lo++; }
   sheet(`<h2>${esc(a)} 対 ${esc(b)}</h2><p style="font:800 32px var(--min);text-align:center;margin:8px 0">${w} − ${lo}${d ? ` <small style="font-size:16px">分${d}</small>` : ''}</p><div class="list">${l.map(mRow).join('') || '<p class="note">まだ対戦していない。</p>'}</div>`);
@@ -461,12 +486,12 @@ function rival(a, b) {
 function players() {
   if (view && view.startsWith('p:')) return pPage(view.slice(2));
   $('#ttl').textContent = '対戦表'; const R = rating();
-  main.innerHTML = `<h2>選手</h2><div class="card"><div class="row" style="grid-template-columns:1fr auto"><input type="text" id="ln" maxlength="16" placeholder="名前を足す"><button class="btn sm" id="lad" style="min-width:76px">足す</button></div></div>
+  main.innerHTML = `<h2>選手</h2><div class="card"><div class="row" style="grid-template-columns:1fr auto"><input type="text" id="ln" placeholder="名前（空白で区切ると何人でも）"><button class="btn sm" id="lad" style="min-width:76px">足す</button></div></div>
   <div class="list">${D.pl.slice().sort((a, b) => (R[b] || 1500) - (R[a] || 1500)).map(n => { const p = person(n), t = p.w + p.l; return `<button data-pp="${esc(n)}"><div><b>${esc(n)}</b><span>レート ${Math.round(R[n] || 1500)}・${p.w}勝${p.l}敗${p.d ? p.d + '分' : ''}${t ? `・勝率${Math.round(p.w / t * 100)}%` : ''}${p.cur >= 2 ? `・${p.cur}連勝中` : ''}</span></div><span>›</span></button>`; }).join('') || '<p class="note">まだいない。</p>'}</div>
   <h3>決まり技の種類</h3><p class="note">審判モードのボタンになる。</p><div class="chips">${D.tech.map((t, i) => `<button class="chip" data-tx="${i}">${esc(t)} ×</button>`).join('')}</div><div class="row" style="grid-template-columns:1fr auto"><input type="text" id="tn" maxlength="6" placeholder="技を足す"><button class="btn sm" id="tad" style="min-width:76px">足す</button></div>
   <h3>練習試合のルール</h3><div class="row"><select id="dp">${[[1, '1本勝負'], [2, '2本先取'], [3, '3本先取'], [0, '本数なし']].map(([v, t]) => `<option value="${v}" ${D.rule.pts === v ? 'selected' : ''}>${t}</option>`).join('')}</select><select id="ds">${[[60, '1分'], [90, '1分30秒'], [120, '2分'], [180, '3分'], [300, '5分'], [0, '時間なし']].map(([v, t]) => `<option value="${v}" ${D.rule.sec === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
   <h3>データ</h3><div class="row"><button class="btn sub sm" id="ex">書き出す</button><button class="btn sub sm" id="im">読みこむ</button></div><p class="note" style="margin-top:6px">機種変更のときに。書き出したファイルを新しい端末で読みこむ。</p>`;
-  const add = () => { const v = $('#ln').value.trim(); if (!v) return; if (D.pl.includes(v)) return toast('もういる'); D.pl.push(v); save(); sTap(); render(); };
+  const add = () => { const vs = names($('#ln').value).filter(v => !D.pl.includes(v)); if (!vs.length) return toast('もういる'); D.pl.push(...vs); save(); sTap(); render(); toast(`${vs.length}人足した`); setTimeout(() => $('#ln') && $('#ln').focus(), 50); };
   $('#lad').onclick = add; $('#ln').onkeydown = e => { if (e.key === 'Enter') add(); };
   $$('[data-pp]').forEach(b => b.onclick = () => { view = 'p:' + b.dataset.pp; render(); scrollTo(0, 0); });
   $$('[data-tx]').forEach(b => b.onclick = () => { if (D.tech.length <= 1) return; D.tech.splice(+b.dataset.tx, 1); save(); render(); });
