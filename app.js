@@ -1,7 +1,7 @@
 /* 対戦表：大会（トーナメント・敗者復活・リーグ・リーグ→決勝T・勝ち抜き・スイス式）、練習の総当たり、審判モード、個人ページ */
 (function () {
 'use strict';
-const VER = '1.1.0', KEY = 'ore-no-taisenhyo';
+const VER = '1.2.0', KEY = 'ore-no-taisenhyo';
 const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -288,17 +288,21 @@ function cell(ev, n, o) {
 const BW = 138, BH = 70, GX = 30, GY = 12, TOP = 24;
 const vis = R => n => !(n.cond && (!R.GF || !R.GF.done || R.GF.w !== 'b'));
 function lay(G, sec, R) {
-  const ns = G.filter(n => n.sec === sec && vis(R)(n)), cols = [...new Set(ns.map(n => n.r))].sort((a, b) => a - b), pos = {}, sid = new Set(ns.map(n => n.id)); let stack = 0;
-  cols.forEach((r, ci) => ns.filter(n => n.r === r).forEach(n => { const src = n.s.filter(x => x.m && sid.has(x.m) && pos[x.m]); const y = src.length ? src.reduce((a, x) => a + pos[x.m].y, 0) / src.length : TOP + stack++ * (BH + GY); pos[n.id] = { x: ci * (BW + GX), y, n }; }));
-  /* 1列目より下の列で、元が無い試合（3位決定戦など）が重ならないように */
-  const ys = Object.values(pos); const H = Math.max(TOP + BH, ...ys.map(p => p.y + BH)), W = Math.max(BW, cols.length * (BW + GX) - GX);
+  /* 不戦の試合は表に出さない（逆シード）。親は不戦の試合の先にいる本当の試合とつながる */
+  const all = G.filter(n => n.sec === sec && vis(R)(n)), byId = Object.fromEntries(all.map(n => [n.id, n])), hid = n => R[n.id] && R[n.id].bye;
+  const kids = n => { const out = []; for (const x of n.s) { if (!x.m || !byId[x.m] || x.r !== 'w' && sec !== 'f') continue; const c = byId[x.m]; if (hid(c)) out.push(...kids(c)); else out.push(c); } return out; };
+  const ns = all.filter(n => !hid(n)), used = new Set(); ns.forEach(n => kids(n).forEach(c => used.add(c.id)));
+  const roots = ns.filter(n => !used.has(n.id)), cols = [...new Set(ns.map(n => n.r))].sort((a, b) => a - b), pos = {}; let slot = 0;
+  const place = n => { if (pos[n.id]) return pos[n.id].y; const k = kids(n); const y = k.length ? k.map(place).reduce((a, v) => a + v, 0) / k.length : TOP + slot++ * (BH + GY); pos[n.id] = { x: cols.indexOf(n.r) * (BW + GX), y, n }; return y; };
+  roots.forEach(place);
+  const ys = Object.values(pos), H = Math.max(TOP + BH, ...ys.map(p => p.y + BH)), W = Math.max(BW, cols.length * (BW + GX) - GX);
   const heads = cols.map((r, ci) => ({ x: ci * (BW + GX), t: ns.find(n => n.r === r).lab }));
-  const lines = []; for (const p of ys) for (const x of p.n.s) if (x.m && pos[x.m] && sid.has(x.m)) { const q = pos[x.m], done = R[x.m] && R[x.m].done; lines.push({ x1: q.x + BW, y1: q.y + BH / 2, x2: p.x, y2: p.y + BH / 2, on: done && x.r === 'w' }); }
+  const lines = []; for (const p of ys) for (const c of kids(p.n)) { const q = pos[c.id]; if (q) lines.push({ x1: q.x + BW, y1: q.y + BH / 2, x2: p.x, y2: p.y + BH / 2, on: R[c.id] && R[c.id].done }); }
   return { pos, W, H, heads, lines };
 }
 function bkHTML(ev, G, R, sec) {
   const L = lay(G, sec, R); if (!Object.keys(L.pos).length) return '';
-  const path = l => { const mx = l.x1 + GX / 2; return `<path d="M${l.x1},${l.y1}H${mx}V${l.y2}H${l.x2}" fill="none" stroke="${l.on ? '#c8372d' : '#cbb994'}" stroke-width="${l.on ? 2.5 : 1.5}"/>`; };
+  const path = l => { const mx = l.x2 - GX / 2; return `<path d="M${l.x1},${l.y1}H${mx}V${l.y2}H${l.x2}" fill="none" stroke="${l.on ? '#c8372d' : '#cbb994'}" stroke-width="${l.on ? 2.5 : 1.5}"/>`; };
   return `<div class="bk2"><div style="position:relative;width:${L.W}px;height:${L.H}px"><svg width="${L.W}" height="${L.H}" style="position:absolute;inset:0">${L.lines.map(path).join('')}</svg>${L.heads.map(h => `<small class="hd" style="left:${h.x}px;width:${BW}px">${esc(h.t)}</small>`).join('')}${Object.values(L.pos).map(p => `<div class="ab" style="left:${p.x}px;top:${p.y}px;width:${BW}px">${cell(ev, p.n, R[p.n.id])}</div>`).join('')}</div></div>`;
 }
 function bracketHTML(ev, G, R) {
@@ -319,7 +323,7 @@ function bkImage(ev) {
   for (const { t, L } of Ls) {
     if (t) { g.fillStyle = '#8e1f18'; g.font = F(800, 14, 1); g.fillText(t, PAD, oy + 6); oy += 28; }
     const ox = PAD;
-    for (const l of L.lines) { g.strokeStyle = l.on ? '#c8372d' : '#cbb994'; g.lineWidth = l.on ? 2.5 : 1.5; g.beginPath(); const mx = l.x1 + GX / 2; g.moveTo(ox + l.x1, oy + l.y1); g.lineTo(ox + mx, oy + l.y1); g.lineTo(ox + mx, oy + l.y2); g.lineTo(ox + l.x2, oy + l.y2); g.stroke(); }
+    for (const l of L.lines) { g.strokeStyle = l.on ? '#c8372d' : '#cbb994'; g.lineWidth = l.on ? 2.5 : 1.5; g.beginPath(); const mx = l.x2 - GX / 2; g.moveTo(ox + l.x1, oy + l.y1); g.lineTo(ox + mx, oy + l.y1); g.lineTo(ox + mx, oy + l.y2); g.lineTo(ox + l.x2, oy + l.y2); g.stroke(); }
     g.font = F(800, 11); g.fillStyle = '#7d6a55'; for (const h of L.heads) { g.textAlign = 'center'; g.fillText(h.t, ox + h.x + BW / 2, oy + 4); } g.textAlign = 'left';
     for (const p of Object.values(L.pos)) { const o = R[p.n.id], x = ox + p.x, y = oy + p.y, rh = BH / 2;
       g.fillStyle = '#fffaf2'; g.strokeStyle = '#c9b28f'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(x, y, BW, BH, 7); g.fill(); g.stroke();
